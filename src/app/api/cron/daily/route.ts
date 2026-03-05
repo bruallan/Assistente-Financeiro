@@ -2,15 +2,16 @@ import { NextResponse } from 'next/server';
 import { supabase } from '@/lib/supabase';
 import { Telegraf } from 'telegraf';
 
-const bot = new Telegraf(process.env.TELEGRAM_BOT_TOKEN!);
-
 export async function GET(req: Request) {
-  // Verify Cron Secret (Vercel Cron)
+  const { searchParams } = new URL(req.url);
+  const secret = searchParams.get('secret');
   const authHeader = req.headers.get('authorization');
-  if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
-    // return new NextResponse('Unauthorized', { status: 401 });
-    // For dev/testing without secret
+
+  if (authHeader !== `Bearer ${process.env.CRON_SECRET}` && secret !== process.env.CRON_SECRET) {
+    return new NextResponse('Unauthorized', { status: 401 });
   }
+
+  const bot = new Telegraf(process.env.TELEGRAM_BOT_TOKEN!);
 
   const today = new Date().getDate();
   
