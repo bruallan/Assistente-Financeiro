@@ -127,7 +127,21 @@ Para começar, certifique-se de ter configurado seu token no .env e reiniciado o
       }
 
       // 2. Handle Intents
-      if (intent.type === 'transaction') {
+      if (intent.type === 'greeting') {
+          ctx.reply("Olá! Como posso ajudar com suas finanças hoje?");
+      
+      } else if (intent.type === 'deletion') {
+          const { targetType, description } = intent.data;
+          if (targetType === 'recurring_income') {
+              // Fuzzy delete
+              const result = await db.run("DELETE FROM recurring_incomes WHERE telegram_id = ? AND description LIKE ?", userId, `%${description}%`);
+              // Note: run returns different things depending on adapter, but we assume success if no error
+              ctx.reply(`Removi itens de receita fixa contendo "${description}".`);
+          } else {
+              ctx.reply("Por enquanto só consigo excluir receitas fixas pelo chat.");
+          }
+
+      } else if (intent.type === 'transaction') {
         const { amount, description, category, transactionType, date, isInstallment, installments } = intent.data;
         
         const id = uuidv4();
@@ -179,9 +193,18 @@ Para começar, certifique-se de ter configurado seu token no .env e reiniciado o
         ctx.reply(`Configurado! Vou te lembrar todo dia ${day_of_month} sobre o recebimento de "${description}" (R$ ${amount}).`);
 
       } else if (intent.type === 'query') {
-         // Handle queries like "Quanto gastei com mercado?"
-         // ... existing query logic ...
-         if (intent.data.queryType === 'category_total') {
+         if (intent.data.queryType === 'list_recurring') {
+             const incomes = await db.all('SELECT * FROM recurring_incomes WHERE telegram_id = ? AND active = 1', userId) as any[];
+             if (incomes.length === 0) {
+                 ctx.reply("Você não tem receitas fixas cadastradas.");
+             } else {
+                 let msg = "Suas receitas fixas:\n";
+                 incomes.forEach(inc => {
+                     msg += `- ${inc.description}: R$ ${inc.amount} (Dia ${inc.day_of_month})\n`;
+                 });
+                 ctx.reply(msg);
+             }
+         } else if (intent.data.queryType === 'category_total') {
              const { category, period } = intent.data;
              // Calculate start/end dates based on period
              const start = startOfMonth(new Date()).toISOString(); // Default to current month

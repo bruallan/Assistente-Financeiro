@@ -8,8 +8,15 @@ async function startServer() {
   const app = express();
   const PORT = 3000;
 
-  // Initialize Database
-  await initDb();
+  try {
+    // Initialize Database
+    await initDb();
+    console.log("Database initialized successfully.");
+  } catch (error) {
+    console.error("Failed to initialize database:", error);
+    // Continue starting server so it doesn't crash loop immediately, 
+    // but API calls might fail.
+  }
 
   // Middleware to parse JSON
   app.use(express.json());
