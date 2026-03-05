@@ -19,6 +19,8 @@ async function startServer() {
     // but API calls might fail.
   }
 
+  console.log(`Starting server in ${process.env.NODE_ENV} mode`);
+
   // Middleware to parse JSON
   app.use(express.json());
 
@@ -27,7 +29,15 @@ async function startServer() {
 
   // Start Telegram Bot
   if (process.env.TELEGRAM_BOT_TOKEN) {
-    startTelegramBot().catch(console.error);
+    // In production (Render), we might have multiple instances during deployment.
+    // We can't easily prevent conflict with polling, but we can try to be robust.
+    startTelegramBot().catch(err => {
+        if (err.description && err.description.includes('conflict')) {
+            console.warn("Telegram Bot Conflict: Another instance is running. This is expected during zero-downtime deployment.");
+        } else {
+            console.error("Telegram Bot Error:", err);
+        }
+    });
   } else {
     console.warn("TELEGRAM_BOT_TOKEN not set. Bot will not start.");
   }
