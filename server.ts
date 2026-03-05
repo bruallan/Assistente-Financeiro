@@ -1,5 +1,6 @@
 import express from "express";
 import { createServer as createViteServer } from "vite";
+import path from "path";
 import { initDb } from "./src/db/index.js";
 import { startTelegramBot } from "./src/bot/index.js";
 import { apiRouter } from "./src/api/routes.js";
@@ -39,8 +40,14 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    // Production static file serving would go here
-    // app.use(express.static('dist'));
+    // Production static file serving
+    const distPath = path.resolve('dist');
+    app.use(express.static(distPath));
+    
+    // SPA fallback
+    app.get('*', (req, res) => {
+      res.sendFile(path.join(distPath, 'index.html'));
+    });
   }
 
   app.listen(PORT, "0.0.0.0", () => {
