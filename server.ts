@@ -9,7 +9,7 @@ async function startServer() {
   const PORT = 3000;
 
   // Initialize Database
-  initDb();
+  await initDb();
 
   // Middleware to parse JSON
   app.use(express.json());

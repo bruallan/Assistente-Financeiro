@@ -35,9 +35,9 @@ export async function startTelegramBot() {
     // Ensure user exists in DB
     const userId = ctx.from?.id.toString();
     if (userId) {
-        const user = db.prepare('SELECT * FROM users WHERE telegram_id = ?').get(userId);
+        const user = await db.get('SELECT * FROM users WHERE telegram_id = ?', userId);
         if (!user) {
-            db.prepare('INSERT INTO users (telegram_id, name) VALUES (?, ?)').run(userId, ctx.from?.first_name);
+            await db.run('INSERT INTO users (telegram_id, name) VALUES (?, ?)', userId, ctx.from?.first_name);
         }
     }
     
@@ -85,30 +85,30 @@ Para começar, certifique-se de ter configurado seu token no .env e reiniciado o
     const userId = ctx.from.id.toString();
 
     // Check for pending interactions (e.g. confirming a previous day)
-    const pending = db.prepare('SELECT * FROM pending_interactions WHERE telegram_id = ?').get(userId) as any;
+    const pending = await db.get('SELECT * FROM pending_interactions WHERE telegram_id = ?', userId) as any;
     
     if (pending) {
         if (pending.state === 'waiting_for_daily_confirmation') {
             if (text.toLowerCase() === 'ok') {
-                db.prepare('DELETE FROM pending_interactions WHERE telegram_id = ?').run(userId);
+                await db.run('DELETE FROM pending_interactions WHERE telegram_id = ?', userId);
                 ctx.reply('Dia fechado com sucesso!');
                 return;
             }
         } else if (pending.state === 'waiting_for_income_confirmation') {
              // Expecting "sim", "ok", or "não"
              if (['sim', 'ok', 'recebi'].includes(text.toLowerCase())) {
-                 const incomeData = JSON.parse(pending.data);
+                 const incomeData = typeof pending.data === 'string' ? JSON.parse(pending.data) : pending.data;
                  const id = uuidv4();
-                 db.prepare(`
+                 await db.run(`
                     INSERT INTO transactions (id, telegram_id, amount, description, category, date, type)
                     VALUES (?, ?, ?, ?, ?, ?, ?)
-                 `).run(id, userId, incomeData.amount, incomeData.description, 'Income', new Date().toISOString(), 'income');
+                 `, id, userId, incomeData.amount, incomeData.description, 'Income', new Date().toISOString(), 'income');
                  
-                 db.prepare('DELETE FROM pending_interactions WHERE telegram_id = ?').run(userId);
+                 await db.run('DELETE FROM pending_interactions WHERE telegram_id = ?', userId);
                  ctx.reply(`Ótimo! Registrei a entrada de R$ ${incomeData.amount} (${incomeData.description}).`);
                  return;
              } else if (['não', 'nao'].includes(text.toLowerCase())) {
-                 db.prepare('DELETE FROM pending_interactions WHERE telegram_id = ?').run(userId);
+                 await db.run('DELETE FROM pending_interactions WHERE telegram_id = ?', userId);
                  ctx.reply('Ok, não registrei. Me avise quando receber.');
                  return;
              }
@@ -133,10 +133,10 @@ Para começar, certifique-se de ter configurado seu token no .env e reiniciado o
         const id = uuidv4();
         const finalDate = date || new Date().toISOString();
         
-        db.prepare(`
+        await db.run(`
           INSERT INTO transactions (id, telegram_id, amount, description, category, date, type, is_installment, total_installments)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `).run(id, userId, amount, description, category || 'Uncategorized', finalDate, transactionType, isInstallment ? 1 : 0, installments || 1);
+        `, id, userId, amount, description, category || 'Uncategorized', finalDate, transactionType, isInstallment ? 1 : 0, installments || 1);
 
         if (isInstallment && installments > 1) {
              // Logic to create future installment records could go here
@@ -154,14 +154,13 @@ Para começar, certifique-se de ter configurado seu token no .env e reiniciado o
                  const futureDate = new Date(finalDate);
                  futureDate.setMonth(futureDate.getMonth() + i);
                  const futureId = uuidv4();
-                 db.prepare(`
+                 await db.run(`
                     INSERT INTO transactions (id, telegram_id, amount, description, category, date, type, is_installment, installment_number, total_installments, parent_transaction_id)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                 `).run(futureId, userId, installmentAmount, `${description} (${i+1}/${installments})`, category, futureDate.toISOString(), transactionType, 1, i+1, installments, id);
+                 `, futureId, userId, installmentAmount, `${description} (${i+1}/${installments})`, category, futureDate.toISOString(), transactionType, 1, i+1, installments, id);
              }
              // Update the first one
-             db.prepare('UPDATE transactions SET amount = ?, description = ?, installment_number = 1 WHERE id = ?')
-               .run(installmentAmount, `${description} (1/${installments})`, id);
+             await db.run('UPDATE transactions SET amount = ?, description = ?, installment_number = 1 WHERE id = ?', installmentAmount, `${description} (1/${installments})`, id);
              
              ctx.reply(`Salvo: Compra parcelada em ${installments}x de R$ ${installmentAmount.toFixed(2)} (${category})`);
         } else {
@@ -172,10 +171,10 @@ Para começar, certifique-se de ter configurado seu token no .env e reiniciado o
         const { description, amount, day_of_month } = intent.data;
         const id = uuidv4();
         
-        db.prepare(`
+        await db.run(`
           INSERT INTO recurring_incomes (id, telegram_id, description, amount, day_of_month)
           VALUES (?, ?, ?, ?, ?)
-        `).run(id, userId, description, amount, day_of_month);
+        `, id, userId, description, amount, day_of_month);
         
         ctx.reply(`Configurado! Vou te lembrar todo dia ${day_of_month} sobre o recebimento de "${description}" (R$ ${amount}).`);
 
@@ -186,10 +185,9 @@ Para começar, certifique-se de ter configurado seu token no .env e reiniciado o
              const { category, period } = intent.data;
              // Calculate start/end dates based on period
              const start = startOfMonth(new Date()).toISOString(); // Default to current month
-             const result = db.prepare("SELECT SUM(amount) as total FROM transactions WHERE category LIKE ? AND date >= ? AND type = 'expense'")
-                .get(`%${category}%`, start) as { total: number };
+             const result = await db.get("SELECT SUM(amount) as total FROM transactions WHERE category LIKE ? AND date >= ? AND type = 'expense'", `%${category}%`, start) as { total: number };
              
-             ctx.reply(`Você gastou R$ ${result.total || 0} com ${category} este mês.`);
+             ctx.reply(`Você gastou R$ ${result?.total || 0} com ${category} este mês.`);
          } else {
              ctx.reply("Ainda não sei responder essa pergunta específica, mas estou aprendendo!");
          }
@@ -276,41 +274,41 @@ async function parseMessageIntent(text: string) {
 
 function setupCronJobs(bot: Telegraf) {
   // 09:00 Check for Recurring Income
-  cron.schedule('0 9 * * *', () => {
+  cron.schedule('0 9 * * *', async () => {
       const todayDay = new Date().getDate();
-      const incomes = db.prepare('SELECT * FROM recurring_incomes WHERE day_of_month = ? AND active = 1').all(todayDay) as any[];
+      const incomes = await db.all('SELECT * FROM recurring_incomes WHERE day_of_month = ? AND active = 1', todayDay) as any[];
       
-      incomes.forEach(inc => {
+      incomes.forEach(async (inc) => {
           bot.telegram.sendMessage(inc.telegram_id, `Bom dia! Hoje é dia de receber: ${inc.description} (R$ ${inc.amount}).\nVocê recebeu este valor? (Responda 'Sim' ou 'Não')`);
           
-          db.prepare(`
+          await db.run(`
             INSERT OR REPLACE INTO pending_interactions (telegram_id, state, data) 
             VALUES (?, 'waiting_for_income_confirmation', ?)
-          `).run(inc.telegram_id, JSON.stringify(inc));
+          `, inc.telegram_id, JSON.stringify(inc));
       });
   });
 
   // 22:00 Daily Check-in
-  cron.schedule('0 22 * * *', () => {
-    const users = db.prepare('SELECT telegram_id FROM users').all() as { telegram_id: string }[];
-    users.forEach(user => {
+  cron.schedule('0 22 * * *', async () => {
+    const users = await db.all('SELECT telegram_id FROM users') as { telegram_id: string }[];
+    users.forEach(async (user) => {
       bot.telegram.sendMessage(user.telegram_id, "Olá! O que você gastou hoje? (Se não houve gastos, responda 'nada')");
       // Set state to waiting
-      db.prepare(`INSERT OR REPLACE INTO pending_interactions (telegram_id, state) VALUES (?, 'waiting_for_daily_confirmation')`).run(user.telegram_id);
+      await db.run(`INSERT OR REPLACE INTO pending_interactions (telegram_id, state) VALUES (?, 'waiting_for_daily_confirmation')`, user.telegram_id);
     });
   });
 
   // 08:00 Daily Summary
-  cron.schedule('0 8 * * *', () => {
-    const users = db.prepare('SELECT telegram_id FROM users').all() as { telegram_id: string }[];
-    users.forEach(user => {
-      const summary = generateDailySummary(user.telegram_id);
+  cron.schedule('0 8 * * *', async () => {
+    const users = await db.all('SELECT telegram_id FROM users') as { telegram_id: string }[];
+    users.forEach(async (user) => {
+      const summary = await generateDailySummary(user.telegram_id);
       bot.telegram.sendMessage(user.telegram_id, summary);
     });
   });
 }
 
-function generateDailySummary(userId: string): string {
+async function generateDailySummary(userId: string): Promise<string> {
     // Deterministic logic for summary
     const today = new Date().toISOString().split('T')[0];
     const startOfMonthDate = startOfMonth(new Date()).toISOString();
@@ -319,11 +317,11 @@ function generateDailySummary(userId: string): string {
     // For this MVP, we check transactions with future dates that match today? 
     // Or we need a separate 'bills' table. For now, let's look for transactions scheduled for today.
     // Since we generate future installments, this works.
-    const billsToday = db.prepare("SELECT * FROM transactions WHERE date LIKE ? AND type = 'expense'").all(`${today}%`) as any[];
+    const billsToday = await db.all("SELECT * FROM transactions WHERE date LIKE ? AND type = 'expense'", `${today}%`) as any[];
     
     // 2. Budget status
     // Mock logic for now as we might not have budgets set
-    const spentMonth = db.prepare("SELECT SUM(amount) as total FROM transactions WHERE date >= ? AND type = 'expense'").get(startOfMonthDate) as { total: number };
+    const spentMonth = await db.get("SELECT SUM(amount) as total FROM transactions WHERE date >= ? AND type = 'expense'", startOfMonthDate) as { total: number };
     
     let message = "Bom dia!\n\n";
     
@@ -336,7 +334,7 @@ function generateDailySummary(userId: string): string {
         message += "Nada programado para hoje.\n";
     }
     
-    message += `\nAté o momento, você gastou R$ ${(spentMonth.total || 0).toFixed(2)} este mês.`;
+    message += `\nAté o momento, você gastou R$ ${(spentMonth?.total || 0).toFixed(2)} este mês.`;
     
     return message;
 }
