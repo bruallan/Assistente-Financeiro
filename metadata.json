@@ -1,0 +1,5 @@
+{
+  "name": "FinBot Telegram Assistant",
+  "description": "A personal financial assistant that interacts via Telegram to track expenses, manage budgets, and provide daily summaries using deterministic financial logic.",
+  "requestFramePermissions": []
+}

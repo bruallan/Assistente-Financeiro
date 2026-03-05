@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: finbot
+    env: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm run dev
+    disk:
+      name: data
+      mountPath: /app/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: DATABASE_URL
+        value: /app/data/finance.db
